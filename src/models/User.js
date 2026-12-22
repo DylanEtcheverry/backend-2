@@ -2,11 +2,32 @@ import mongoose from 'mongoose';
 
 const userSchema = new mongoose.Schema(
   {
-    name: { type: String, required: true, trim: true },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true },
-    passwordHash: { type: String, required: true },
+    first_name: { type: String, required: true, trim: true },
+    last_name: { type: String, required: true, trim: true },
+    email: {
+      type: String,
+      required: true,
+      unique: true,
+      lowercase: true,
+      trim: true,
+      match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+    },
+    password: { type: String, required: true, select: false },
+    role: {
+      type: String,
+      enum: ['user', 'organizer', 'admin'],
+      default: 'user',
+    },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    toJSON: {
+      transform(_document, result) {
+        delete result.password;
+        return result;
+      },
+    },
+  },
 );
 
 const User = mongoose.models.User || mongoose.model('User', userSchema);

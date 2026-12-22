@@ -8,6 +8,9 @@ export function errorHandler(error, _req, res, _next) {
 
   res.status(statusCode).json({
     status: 'error',
-    message: 'Error interno del servidor',
+    message:
+      statusCode >= 500
+        ? 'Error interno del servidor'
+        : error.message || 'Solicitud inválida',
   });
 }
