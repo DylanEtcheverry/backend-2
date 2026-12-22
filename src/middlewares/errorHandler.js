@@ -1,6 +1,12 @@
 export function errorHandler(error, _req, res, _next) {
   console.error(error);
-  res.status(500).json({
+  const errorStatus = error.statusCode ?? error.status;
+  const statusCode =
+    Number.isInteger(errorStatus) && errorStatus >= 400 && errorStatus < 600
+      ? errorStatus
+      : 500;
+
+  res.status(statusCode).json({
     status: 'error',
     message: 'Error interno del servidor',
   });
