@@ -1,5 +1,6 @@
 import * as usersRepository from '../repositories/users.repository.js';
-import { hashPassword } from '../utils/hash.js';
+import { comparePassword, hashPassword } from '../utils/hash.js';
+import { signToken } from '../utils/jwt.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
@@ -81,4 +82,44 @@ export async function registerUser(input, repository = usersRepository) {
   }
 
   return toPublicUser(user);
+}
+
+export function validateLogin(input) {
+  const body = input && typeof input === 'object' && !Array.isArray(input) ? input : {};
+
+  if (
+    typeof body.email !== 'string' ||
+    body.email.trim() === '' ||
+    typeof body.password !== 'string' ||
+    body.password === ''
+  ) {
+    throw createError(401, 'Credenciales inválidas');
+  }
+
+  return {
+    email: body.email.trim().toLowerCase(),
+    password: body.password,
+  };
+}
+
+export async function loginUser(input, repository = usersRepository) {
+  const login = validateLogin(input);
+  const user = await repository.findByEmail(login.email, true);
+
+  if (
+    !user ||
+    typeof user.password !== 'string' ||
+    !(await comparePassword(login.password, user.password))
+  ) {
+    throw createError(401, 'Credenciales inválidas');
+  }
+
+  const payload = {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+  };
+  const token = signToken(payload);
+
+  return { user: payload, token };
 }

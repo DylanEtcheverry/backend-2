@@ -1,6 +1,6 @@
 # Plataforma de Eventos e Inscripciones
 
-API REST para la Plataforma de Eventos e Inscripciones. Incluye registro seguro de usuarios y deja preparadas las rutas para las siguientes etapas de autenticacion y gestion de eventos.
+API REST para la Plataforma de Eventos e Inscripciones. Incluye registro seguro de usuarios y autenticacion mediante JWT almacenado en una cookie HTTP Only.
 
 ## Tecnologias
 
@@ -9,6 +9,8 @@ API REST para la Plataforma de Eventos e Inscripciones. Incluye registro seguro 
 - Mongoose
 - bcrypt
 - dotenv
+- jsonwebtoken
+- cookie-parser
 
 ## Instalacion
 
@@ -39,9 +41,10 @@ Variables disponibles:
 | `PORT` | Puerto HTTP | `3000` |
 | `NODE_ENV` | Entorno de ejecucion | `development` |
 | `MONGO_URL` | URL de conexion para MongoDB | `mongodb://127.0.0.1:27017/plataforma_eventos` |
-| `JWT_SECRET` | Secreto reservado para futuras funciones JWT | `reemplazar_por_un_secreto_local` |
+| `JWT_SECRET` | Secreto usado para firmar y verificar JWT | `reemplazar_por_un_secreto_local` |
+| `JWT_EXPIRES_IN` | Duracion del JWT | `1h` |
 
-El servidor se conecta a MongoDB antes de empezar a escuchar peticiones. `JWT_SECRET` queda reservado para futuras funciones.
+El servidor se conecta a MongoDB antes de empezar a escuchar peticiones y exige `JWT_SECRET` al iniciar.
 
 ## Ejecucion
 
@@ -78,12 +81,15 @@ src/
 
 ## Rutas disponibles
 
-| Metodo | Ruta | Respuesta inicial |
-| --- | --- | --- |
-| `GET` | `/api/health` | Estado del servidor |
-| `GET` | `/api/events` | Lista vacia de eventos |
-| `GET` | `/api/sessions` | Lista vacia; sin autenticacion implementada |
-| `POST` | `/api/sessions/register` | Registra un usuario |
+| Metodo | Ruta | Descripcion | Ejemplo |
+| --- | --- | --- | --- |
+| `GET` | `/api/health` | Comprueba el estado del servidor | `{"status":"ok","message":"Servidor activo"}` |
+| `GET` | `/api/events` | Lista los eventos | `{"status":"success","payload":[]}` |
+| `GET` | `/api/sessions` | Estado inicial de sesiones | `{"status":"success","payload":[]}` |
+| `POST` | `/api/sessions/register` | Registra un usuario | Request: `{"first_name":"Ana","last_name":"Perez","email":"Ana@Mail.com","password":"Secreta123"}` |
+| `POST` | `/api/sessions/login` | Inicia sesion y crea la cookie JWT | Request: `{"email":"ana@mail.com","password":"Secreta123"}` |
+| `GET` | `/api/sessions/current` | Devuelve el usuario autenticado | Requiere la cookie `currentUser` |
+| `POST` | `/api/sessions/logout` | Elimina la cookie de autenticacion | Sin body |
 
 ### Registro de usuarios
 
@@ -126,6 +132,69 @@ Respuesta exitosa (`201`), sin contraseña:
 ```
 
 Campos faltantes, email inválido o contraseña demasiado corta devuelven `400`. Un email ya registrado devuelve `409`.
+
+### Inicio de sesion
+
+Enviar `email` y `password`. El email se normaliza y la contraseña se compara con bcrypt. Ante cualquier credencial incorrecta la API responde `401` con el mismo mensaje generico.
+
+```bash
+curl -c cookies.txt -X POST http://localhost:3000/api/sessions/login \
+  -H "Content-Type: application/json" \
+  -d "{\"email\":\"ana@mail.com\",\"password\":\"Secreta123\"}"
+```
+
+Respuesta exitosa (`200`):
+
+```json
+{ "status": "success", "message": "Login correcto" }
+```
+
+La respuesta establece `currentUser` como cookie HTTP Only, `SameSite=Lax`, `Max-Age=3600000` y `Secure` cuando `NODE_ENV=production`.
+
+Respuesta con credenciales invalidas (`401`):
+
+```json
+{ "status": "error", "message": "Credenciales inválidas" }
+```
+
+### Usuario actual
+
+Enviar la cookie `currentUser` almacenada por el login:
+
+```bash
+curl -b cookies.txt http://localhost:3000/api/sessions/current
+```
+
+Respuesta exitosa (`200`), sin contraseña:
+
+```json
+{
+  "status": "success",
+  "payload": {
+    "id": "665f2a...",
+    "email": "ana@mail.com",
+    "role": "user"
+  }
+}
+```
+
+Sin cookie, con una cookie invalida o con un token expirado:
+
+```json
+{ "status": "error", "message": "No autenticado" }
+```
+
+### Cierre de sesion
+
+```bash
+curl -b cookies.txt -c cookies.txt -X POST http://localhost:3000/api/sessions/logout
+```
+
+Respuesta (`200`):
+
+```json
+{ "status": "success", "message": "Sesión cerrada" }
+```
 
 Ejecutar las pruebas unitarias:
 

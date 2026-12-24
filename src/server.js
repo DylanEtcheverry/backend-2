@@ -7,6 +7,10 @@ if (!env.mongoUrl) {
   throw new Error('La variable de entorno MONGO_URL es obligatoria');
 }
 
+if (!env.jwtSecret) {
+  throw new Error('La variable de entorno JWT_SECRET es obligatoria');
+}
+
 await mongoose.connect(env.mongoUrl);
 await User.init();
 

@@ -8,8 +8,12 @@ import { errorHandler } from '../src/middlewares/errorHandler.js';
 import {
   registerUser,
   validateRegistration,
+  loginUser,
+  validateLogin,
 } from '../src/services/sessions.service.js';
 import { hashPassword } from '../src/utils/hash.js';
+import { signToken, verifyToken } from '../src/utils/jwt.js';
+import { auth } from '../src/middlewares/auth.middleware.js';
 
 test('normalizes email and ignores fields outside the public registration contract', () => {
   const registration = validateRegistration({
@@ -228,5 +232,115 @@ test('POST /api/sessions/register returns a 400 response for missing fields', as
     });
   } finally {
     console.error = originalConsoleError;
+  }
+});
+
+test('login validates fields, normalizes email, and rejects generic invalid credentials', async () => {
+  assert.throws(
+    () => validateLogin({ email: '', password: '' }),
+    { statusCode: 401, message: 'Credenciales inválidas' },
+  );
+
+  const repository = {
+    async findByEmail(email, includePassword) {
+      assert.equal(email, 'ana@example.com');
+      assert.equal(includePassword, true);
+      return {
+        id: 'user-id',
+        email: 'ana@example.com',
+        role: 'user',
+        password: await hashPassword('Secreta123'),
+      };
+    },
+  };
+
+  const result = await loginUser(
+    { email: ' Ana@Example.com ', password: 'Secreta123' },
+    repository,
+  );
+
+  assert.equal(result.user.id, 'user-id');
+  assert.equal(result.user.email, 'ana@example.com');
+  assert.equal(result.user.role, 'user');
+  assert.equal(Object.hasOwn(result.user, 'password'), false);
+
+  const payload = verifyToken(result.token);
+  assert.equal(payload.id, 'user-id');
+  assert.equal(payload.email, 'ana@example.com');
+  assert.equal(payload.role, 'user');
+});
+
+test('login rejects unknown users and incorrect passwords with the same message', async () => {
+  await assert.rejects(
+    () =>
+      loginUser(
+        { email: 'missing@example.com', password: 'Secreta123' },
+        { async findByEmail() { return null; } },
+      ),
+    { statusCode: 401, message: 'Credenciales inválidas' },
+  );
+
+  await assert.rejects(
+    () =>
+      loginUser(
+        { email: 'ana@example.com', password: 'Incorrecta123' },
+        {
+          async findByEmail() {
+            return {
+              id: 'user-id',
+              email: 'ana@example.com',
+              role: 'user',
+              password: await hashPassword('Secreta123'),
+            };
+          },
+        },
+      ),
+    { statusCode: 401, message: 'Credenciales inválidas' },
+  );
+});
+
+test('auth middleware accepts a valid JWT and rejects missing or invalid cookies', () => {
+  const token = signToken({
+    id: 'user-id',
+    email: 'ana@example.com',
+    role: 'user',
+  });
+  let nextCalled = false;
+  const req = { cookies: { currentUser: token } };
+
+  auth(req, {}, () => {
+    nextCalled = true;
+  });
+
+  assert.equal(nextCalled, true);
+  assert.deepEqual(req.user, {
+    id: 'user-id',
+    email: 'ana@example.com',
+    role: 'user',
+  });
+
+  for (const cookies of [undefined, {}, { currentUser: 'manipulated-token' }]) {
+    let statusCode;
+    let body;
+    const response = {
+      status(value) {
+        statusCode = value;
+        return this;
+      },
+      json(value) {
+        body = value;
+        return this;
+      },
+    };
+
+    auth({ cookies }, response, () => {
+      assert.fail('invalid authentication should not call next');
+    });
+
+    assert.equal(statusCode, 401);
+    assert.deepEqual(body, {
+      status: 'error',
+      message: 'No autenticado',
+    });
   }
 });
